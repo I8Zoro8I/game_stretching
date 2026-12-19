@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <UseWPF>true</UseWPF>
+    <ApplicationManifest>../../src/GameStretching/app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/WindowProbe/WindowProbe.csproj" />
+    <ProjectReference Include="../../src/GameStretching/GameStretching.csproj" />
+    <ProjectReference Include="../StretchFixture/StretchFixture.csproj" ReferenceOutputAssembly="false"/>
+  </ItemGroup>
+  <Target Name="CopyFixture" AfterTargets="Build">
+    <ItemGroup>
+      <Fixture Include="../StretchFixture/bin/$(Configuration)/$(TargetFramework)/StretchFixture.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(Fixture)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

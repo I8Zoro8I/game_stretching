@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/WindowProbe/WindowProbe.csproj" />
+    <Project Path="src/GameStretching/GameStretching.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/StretchFixture/StretchFixture.csproj" />
+    <Project Path="tests/Checks/Checks.csproj" />
+  </Folder>
+</Solution>

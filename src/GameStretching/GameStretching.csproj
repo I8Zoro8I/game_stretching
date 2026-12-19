@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../WindowProbe/WindowProbe.csproj" />
+    <ProjectReference Include="../../tests/StretchFixture/StretchFixture.csproj" ReferenceOutputAssembly="false" Condition="'$(RuntimeIdentifier)' == ''" />
+  </ItemGroup>
+  <Target Name="CopyLocalFixture" AfterTargets="Build" Condition="'$(RuntimeIdentifier)' == ''">
+    <ItemGroup>
+      <LocalFixture Include="../../tests/StretchFixture/bin/$(Configuration)/$(TargetFramework)/StretchFixture.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(LocalFixture)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>
