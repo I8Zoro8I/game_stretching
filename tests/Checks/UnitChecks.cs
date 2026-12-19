@@ -53,6 +53,15 @@ internal static class UnitChecks
             new(3200, 1800), new(3440, 1440), new(3840, 2160)
         }));
         Check(Pixels.Presets.Select(p => p.Ratio).SequenceEqual(new[] { "16:9", "9:5", "8:5", "16:9", "43:18", "16:9" }));
+        var available = new Pixels(2542, 1333);
+        Check(Pixels.Presets.Select(p => p.FitWithin(available)).SequenceEqual(new Pixels[] {
+            new(2368, 1332), new(2394, 1330), new(2128, 1330), new(2368, 1332),
+            new(2537, 1062), new(2368, 1332)
+        }));
+        Check(new Pixels(1280, 720).FitWithin(available) == new Pixels(1280, 720));
+        Check(!new Pixels(3001, 1999).FitWithin(available).Valid);
+        Check(!default(Pixels).FitWithin(available).Valid);
+        Check(!new Pixels(16,9).FitWithin(new(0, 72)).Valid);
 
         foreach (var (id, process, title) in new[] {
             ("wuwa", "client-win64-shipping", "鸣潮"),
@@ -75,6 +84,12 @@ internal static class UnitChecks
         var center = new Bounds(-1472, 90, 1024, 660);
         var oversized = new Pixels(3200, 1800);
         var popup = window with { Style = 0x80000000 };
+        Check(window.WorkClient == new Pixels(1896, 1020));
+        foreach (var preset in Pixels.Presets)
+        {
+            var fit = preset.FitWithin(window.WorkClient);
+            Check(fit.Ratio == preset.Ratio && window.Plan(fit, Position.Center).Fits(window.Work));
+        }
         Check(window.Ordinary && window.Resizable && window.Mode == "窗口化");
         Check(!popup.Ordinary && popup.Mode == "无边框候选");
         Check((window with { Style = 0 }).Mode == "未知");

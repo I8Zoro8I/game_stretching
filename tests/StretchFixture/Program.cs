@@ -43,11 +43,13 @@ internal sealed class TestWindow : Form
     private int keyCount;
     private int wheelCount;
     private int generation = 1;
+    private uint paintSerial;
     private bool active;
     public void Rebuild() => RecreateHandle();
 
     // A recreated HWND must never receive an older layout, even after numeric handle reuse.
     private const string Property = "GameStretching.Fixture.Generation";
+    private const string PaintProperty = "GameStretching.Fixture.Paint";
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern bool SetProp(nint window, string key, nint value);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -61,6 +63,7 @@ internal sealed class TestWindow : Form
 
     protected override void OnHandleDestroyed(EventArgs e)
     {
+        RemoveProp(Handle, PaintProperty);
         RemoveProp(Handle, Property);
         base.OnHandleDestroyed(e);
     }
@@ -73,6 +76,11 @@ internal sealed class TestWindow : Form
         BackColor = Color.FromArgb(14, 25, 41);
         DoubleBuffered = true;
         ResizeRedraw = true;
+
+        // Default Win32 tracking limits are based on the virtual desktop. Reserve
+        // room for a 3840 x 2160 client plus high-DPI chrome on this form only.
+        var tracking = SystemInformation.MaxWindowTrackSize;
+        MaximumSize = new Size(Math.Max(tracking.Width, 4352), Math.Max(tracking.Height, 2560));
 
         var work = Screen.PrimaryScreen?.WorkingArea ?? SystemInformation.VirtualScreen;
         Location = new Point(work.Left + 24, work.Top + 24);
@@ -194,5 +202,10 @@ internal sealed class TestWindow : Form
             using var vector = new Pen(Color.FromArgb(255, 193, 94), 3) { EndCap = LineCap.ArrowAnchor };
             g.DrawLine(vector, origin, dragEnd);
         }
+
+        // Publish the dimensions we actually drew against, never the controller's request.
+        // One x64 value lets the checks distinguish a new paint from stale geometry.
+        long stamp = ((long)++paintSerial << 32) | ((long)(ushort)w << 16) | (ushort)h;
+        SetProp(Handle, PaintProperty, (nint)stamp);
     }
 }

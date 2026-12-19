@@ -61,7 +61,7 @@ public partial class MainWindow : Window
         Advice.Text = game == null
             ? "可直接拖动测试窗的四边和四角。应用后可手动恢复，正常退出时也会尝试恢复。"
             : "候选只供核对。手动选择不会授予改窗权限，也不会改变兼容性结论。";
-        Status.Text = game == null ? "先打开测试窗，再输入尺寸或选择预设。" : "实机测试暂停。该入口只读取窗口信息。";
+        Status.Text = game == null ? "先打开测试窗，再输入尺寸或选择预设。" : "只读检测。此页不会调整窗口或改变游戏设置。";
         RefreshWindow();
     }
 
@@ -111,6 +111,13 @@ public partial class MainWindow : Window
         Mode.Text = current?.Mode ?? "未知";
         string info = current == null ? "每 3 秒刷新" : $"工作区 {current.Work.Size}   ·   {(current.Resizable ? "有可调边框" : "未见可调边框")}";
         Details.Text = $"{info}    /    内部渲染未知    /    画面与输入需人工核对";
+        if (game == null && current is { Ordinary: true })
+        {
+            var paint = desktop.LastPaint(current.Key);
+            string size = paint.Sequence == 0 ? "等待重绘" : $"最近绘制 {paint.Size}";
+            string visible = current.Frame.Fits(current.Work) ? "工作区可容纳" : "超出工作区，边缘可能不可见";
+            Details.Text = $"工作区 {current.Work.Size}    /    {size}    /    {visible}";
+        }
         UpdateForm();
     }
 
@@ -125,9 +132,12 @@ public partial class MainWindow : Window
             try { overflow = !current.Plan(size, Position.Center).Fits(current.Work); }
             catch (ArgumentException) { valid = false; }
         }
+        var fit = overflow && game == null && trial.Original == null ? size.FitWithin(current!.WorkClient) : default;
+        Fit.Visibility = fit.Valid ? Visibility.Visible : Visibility.Collapsed;
+        if (fit.Valid) Fit.Content = $"等比缩小至 {fit}";
         SizeNote.Text = !valid ? "请输入 1 到 32767 的正整数，含边框的总尺寸同样不能超过上限。"
-            : overflow ? "尺寸超出工作区，部分画面和边缘可能不可见。可切回此处恢复。"
             : trial.Requested is { } requested ? $"已请求 {requested} px。恢复后可再试其他尺寸。"
+            : overflow ? "原尺寸超出工作区，部分画面和边缘可能不可见。"
             : "按物理像素计算。预设仅填写尺寸，比例已约分。";
         Restore.IsEnabled = trial.Original != null;
         Apply.IsEnabled = game == null && valid && trial.Original == null && current is { Ordinary: true } &&
@@ -140,8 +150,24 @@ public partial class MainWindow : Window
         WidthInput.Text = p.Width.ToString();
         HeightInput.Text = p.Height.ToString();
     }
-    void SizeEdited(object sender, TextChangedEventArgs e) => UpdateForm();
+    void SizeEdited(object sender, TextChangedEventArgs e)
+    {
+        UpdateForm();
+        if (ready && game == null && trial.Original == null && current is { Ordinary: true })
+            Status.Text = Pixels.Parse(WidthInput.Text, HeightInput.Text, out var input)
+                ? $"已填写 {input} px。点击「应用一次」才会调整测试窗。"
+                : "请检查宽度和高度，测试窗尚未调整。";
+    }
     void ResetClick(object sender, RoutedEventArgs e) => SetSize(new(1280, 720));
+    void FitClick(object sender, RoutedEventArgs e)
+    {
+        if (game != null || trial.Original != null || current is not { Ordinary: true } window ||
+            !Pixels.Parse(WidthInput.Text, HeightInput.Text, out var size)) return;
+        var fit = size.FitWithin(window.WorkClient);
+        if (!fit.Valid || fit == size) return;
+        SetSize(fit);
+        Record($"已将输入从 {size} 等比缩小为 {fit}。点击「应用一次」才会调整测试窗。");
+    }
     void RefreshClick(object sender, RoutedEventArgs e)
     {
         manual = null;

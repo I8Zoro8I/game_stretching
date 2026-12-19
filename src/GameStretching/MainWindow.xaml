@@ -91,7 +91,7 @@
             </StackPanel>
             <StackPanel DockPanel.Dock="Bottom" Margin="16,0,16,20">
                 <Button x:Name="Theme" Style="{StaticResource Nav}" Content="切换深色" Click="SwitchTheme"/>
-                <TextBlock Foreground="#9CAFCB" Text="M1   /   0.1.0    ·    本地运行" HorizontalAlignment="Center" FontSize="12" Margin="0,8,0,0"/>
+                <TextBlock Foreground="#9CAFCB" Text="M1   /   0.1.1    ·    本地运行" HorizontalAlignment="Center" FontSize="12" Margin="0,8,0,0"/>
             </StackPanel>
         </DockPanel>
         <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -145,7 +145,11 @@
                             </ComboBox>
                         </StackPanel>
                         <UniformGrid x:Name="Presets" Columns="3" Rows="2" Margin="-4,0,-4,0"/>
-                        <TextBlock x:Name="SizeNote" Style="{StaticResource Label}" Margin="0,10,0,0"/>
+                        <DockPanel Margin="0,10,0,0">
+                            <Button x:Name="Fit" DockPanel.Dock="Right" Padding="11,6" Margin="10,0,0,0"
+                                    Click="FitClick" Visibility="Collapsed" ToolTip="只填写能放入工作区的等比尺寸，仍需手动应用"/>
+                            <TextBlock x:Name="SizeNote" Style="{StaticResource Label}" VerticalAlignment="Center"/>
+                        </DockPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
                             <Button x:Name="Apply" Style="{StaticResource Primary}" Click="ApplyClick" Content="应用一次" MinWidth="120"/>
                             <Button x:Name="Restore" Click="RestoreClick" Content="恢复原状" MinWidth="110" Margin="10,0,0,0"/>

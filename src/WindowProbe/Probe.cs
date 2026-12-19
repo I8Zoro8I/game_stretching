@@ -32,15 +32,25 @@ public readonly record struct Pixels(int Width, int Height)
 
     public bool Valid => Width is > 0 and <= 32767 && Height is > 0 and <= 32767;
 
-    public string Ratio
+    int Divisor
     {
         get
         {
-            if (!Valid) return "—";
             int a = Width, b = Height;
             while (b != 0) (a, b) = (b, a % b);
-            return $"{Width / a}:{Height / a}";
+            return a;
         }
+    }
+
+    public string Ratio => Valid ? $"{Width / Divisor}:{Height / Divisor}" : "—";
+
+    // Preserve the exact rational aspect ratio, including 43:18. Never upscale.
+    public Pixels FitWithin(Pixels available)
+    {
+        if (!Valid || available.Width <= 0 || available.Height <= 0) return default;
+        int gcd = Divisor, x = Width / gcd, y = Height / gcd;
+        int scale = Math.Min(gcd, Math.Min(available.Width / x, available.Height / y));
+        return new Pixels(x * scale, y * scale);
     }
 
     public override string ToString() => $"{Width} × {Height}";
@@ -73,6 +83,8 @@ public sealed record WindowInfo(Identity Key, string ProcessName, Bounds Frame, 
     public string Mode => Minimized ? "已最小化" : Maximized ? "已最大化" :
         Caption ? "窗口化" : (Style & 0x80000000) != 0 ? "无边框候选" : "未知";
     public string Label => $"{ProcessName}.exe   ·   PID {Key.ProcessId}   ·   {Client}";
+    public Pixels WorkClient => new(Work.Width - (Frame.Width - Client.Width),
+                                    Work.Height - (Frame.Height - Client.Height));
 
     // Measure the real non-client area, including custom chrome, on the current monitor.
     public Bounds Plan(Pixels request, Position position)

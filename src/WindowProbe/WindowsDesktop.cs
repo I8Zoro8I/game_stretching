@@ -100,6 +100,13 @@ public sealed class WindowsDesktop : IDesktop
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { return false; }
     }
 
+    public (uint Sequence, Pixels Size) LastPaint(Identity key)
+    {
+        if (!Owns(key) || GetProp(key.Handle, FixtureProperty) != key.Generation) return default;
+        long raw = GetProp(key.Handle, "GameStretching.Fixture.Paint");
+        return ((uint)(raw >> 32), new Pixels((ushort)(raw >> 16), (ushort)raw));
+    }
+
     public int Place(Identity expected, Bounds frame)
     {
         // This build has no write path for games, manually picked windows or unrelated processes.
