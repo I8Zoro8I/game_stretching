@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/WindowProbe/WindowProbe.csproj" />
+    <ProjectReference Include="../StretchFixture/StretchFixture.csproj" ReferenceOutputAssembly="false" Condition="'$(RuntimeIdentifier)' == ''" />
+  </ItemGroup>
+  <Target Name="CopyFixture" AfterTargets="Build" Condition="'$(RuntimeIdentifier)' == ''">
+    <ItemGroup>
+      <Fixture Include="../StretchFixture/bin/$(Configuration)/$(TargetFramework)/StretchFixture.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(Fixture)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

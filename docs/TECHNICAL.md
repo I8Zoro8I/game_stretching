@@ -1,5 +1,7 @@
 # 原生验证的实现和性能测量
 
+下文描述主程序的原生路径。0.2.0 新增的独立可执行文件 `ScaleProbe.exe` 只验证自有标定窗，实时缩略图、单帧缩放和鼠标事件分别见[外部缩放实验](EXTERNAL_SCALING.md)。
+
 ## 状态与操作边界
 
 - `src/GameStretching` 是中文 WPF 界面。三个脚本共用一个可执行文件，分别带 `--game wuwa`、`--game promilia`、`--game starrail`。没有参数时进入自有测试页。命令行不接受外部进程号、窗口句柄、尺寸或自动应用参数。

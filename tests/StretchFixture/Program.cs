@@ -9,7 +9,10 @@ internal static class Program
     private static int Main(string[] args)
     {
         string title = "Game Stretching · 自有测试窗";
-        if (args.Length != 0)
+        bool scaleSource = args is ["--scale-source"] or ["--scale-layered"];
+        if (scaleSource)
+            title = "Game Stretching · 缩放标定源";
+        else if (args.Length != 0)
         {
             if (args is not ["--automation", var nonce] || nonce.Length == 0 || !nonce.All(char.IsAsciiDigit))
                 return 2;
@@ -17,8 +20,11 @@ internal static class Program
         }
 
         ApplicationConfiguration.Initialize();
-        using var form = new TestWindow(title);
-        using var request = args.Length == 0 ? null :
+        using var form = new TestWindow(title, scaleSource);
+        // Optional comparison: ask WinForms for a redirected layered source surface.
+        // Only this child opts in. The probe never changes another window's style.
+        if (args is ["--scale-layered"]) form.Opacity = 254.0 / 255;
+        using var request = args.Length != 2 ? null :
             new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\StretchFixture.Recreate." + args[1]);
         using var poll = new System.Windows.Forms.Timer { Interval = 80 };
         if (request != null)
@@ -44,12 +50,19 @@ internal sealed class TestWindow : Form
     private int wheelCount;
     private int generation = 1;
     private uint paintSerial;
+    private readonly bool scaleSource;
+    protected override bool ShowWithoutActivation => scaleSource;
+    private int sourceClicks;
+    private readonly System.Windows.Forms.Timer? pulse;
+    private bool bright;
+    private Rectangle PulseArea => new(ClientSize.Width/2 - 630,ClientSize.Height/2 - 135,60,30);
     private bool active;
     public void Rebuild() => RecreateHandle();
 
     // A recreated HWND must never receive an older layout, even after numeric handle reuse.
     private const string Property = "GameStretching.Fixture.Generation";
     private const string PaintProperty = "GameStretching.Fixture.Paint";
+    private const string ClicksProperty = "GameStretching.Fixture.SourceClicks";
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern bool SetProp(nint window, string key, nint value);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -59,17 +72,20 @@ internal sealed class TestWindow : Form
     {
         base.OnHandleCreated(e);
         SetProp(Handle, Property, generation++);
+        if (scaleSource) SetProp(Handle, ClicksProperty, 1 + sourceClicks);
     }
 
     protected override void OnHandleDestroyed(EventArgs e)
     {
+        if (scaleSource) RemoveProp(Handle, ClicksProperty);
         RemoveProp(Handle, PaintProperty);
         RemoveProp(Handle, Property);
         base.OnHandleDestroyed(e);
     }
 
-    public TestWindow(string title)
+    public TestWindow(string title, bool scaleSource)
     {
+        this.scaleSource = scaleSource;
         Text = title;
         AutoScaleMode = AutoScaleMode.None;
         StartPosition = FormStartPosition.Manual;
@@ -84,9 +100,23 @@ internal sealed class TestWindow : Form
 
         var work = Screen.PrimaryScreen?.WorkingArea ?? SystemInformation.VirtualScreen;
         Location = new Point(work.Left + 24, work.Top + 24);
-        ClientSize = new Size(Math.Clamp(work.Width - 100, 1, 800), Math.Clamp(work.Height - 140, 1, 500));
+        ClientSize = new Size(Math.Clamp(work.Width - 100, 1, scaleSource ? 1600 : 800),
+                              Math.Clamp(work.Height - 140, 1, scaleSource ? 1000 : 500));
+        if (scaleSource)
+        {
+            // A small, slow-changing patch distinguishes a live thumbnail from a stale frame.
+            pulse = new System.Windows.Forms.Timer { Interval = 325 };
+            pulse.Tick += (_, _) => { bright = !bright; Invalidate(PulseArea); };
+            pulse.Start();
+        }
         Activated += (_, _) => { active = true; Invalidate(); };
         Deactivate += (_, _) => { active = false; Invalidate(); };
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) pulse?.Dispose();
+        base.Dispose(disposing);
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -120,6 +150,13 @@ internal sealed class TestWindow : Form
     {
         base.OnMouseDown(e);
         if (e.Button != MouseButtons.Left) return;
+        if (scaleSource)
+        {
+            sourceClicks++;
+            SetProp(Handle, ClicksProperty, 1 + sourceClicks);
+            Invalidate();
+            return;
+        }
 
         for (int i = 0; i < hits.Length; i++)
             if (Target(i).Contains(e.Location)) hits[i] = true;
@@ -152,7 +189,21 @@ internal sealed class TestWindow : Form
         var (w, h) = (ClientSize.Width, ClientSize.Height);
         if (w < 10 || h < 10) return;
 
-        var g = e.Graphics;
+        if (scaleSource)
+        {
+            CalibrationChart.Draw(e.Graphics, w, h, sourceClicks);
+            e.Graphics.FillRectangle(bright ? Brushes.Gold : Brushes.RoyalBlue, PulseArea);
+        }
+        else DrawFixture(e.Graphics, w, h);
+
+        // Publish the dimensions we actually drew against, never the controller's request.
+        // One x64 value lets the checks distinguish a new paint from stale geometry.
+        long stamp = ((long)++paintSerial << 32) | ((long)(ushort)w << 16) | (ushort)h;
+        SetProp(Handle, PaintProperty, (nint)stamp);
+    }
+
+    private void DrawFixture(Graphics g, int w, int h)
+    {
         using var grid = new Pen(Color.FromArgb(28, 47, 68));
         for (int x = w / 2 % 50; x < w; x += 50) g.DrawLine(grid, x, 0, x, h);
         for (int y = h / 2 % 50; y < h; y += 50) g.DrawLine(grid, 0, y, w, y);
@@ -203,9 +254,5 @@ internal sealed class TestWindow : Form
             g.DrawLine(vector, origin, dragEnd);
         }
 
-        // Publish the dimensions we actually drew against, never the controller's request.
-        // One x64 value lets the checks distinguish a new paint from stale geometry.
-        long stamp = ((long)++paintSerial << 32) | ((long)(ushort)w << 16) | (ushort)h;
-        SetProp(Handle, PaintProperty, (nint)stamp);
     }
 }

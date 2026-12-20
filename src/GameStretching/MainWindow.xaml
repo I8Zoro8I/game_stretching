@@ -91,7 +91,7 @@
             </StackPanel>
             <StackPanel DockPanel.Dock="Bottom" Margin="16,0,16,20">
                 <Button x:Name="Theme" Style="{StaticResource Nav}" Content="切换深色" Click="SwitchTheme"/>
-                <TextBlock Foreground="#9CAFCB" Text="M1   /   0.1.1    ·    本地运行" HorizontalAlignment="Center" FontSize="12" Margin="0,8,0,0"/>
+                <TextBlock Foreground="#9CAFCB" Text="0.2.0    ·    本地运行" HorizontalAlignment="Center" FontSize="12" Margin="0,8,0,0"/>
             </StackPanel>
         </DockPanel>
         <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">

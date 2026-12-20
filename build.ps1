@@ -22,10 +22,12 @@ try {
     if ($WindowTests) { $checks += '--windows' }
     & './tests/Checks/bin/Release/net10.0-windows/Checks.exe' @checks
     if ($LASTEXITCODE -ne 0) { throw 'Checks failed' }
+    & './tests/ScaleProbe/bin/Release/net10.0-windows/ScaleProbe.exe' --check
+    if ($LASTEXITCODE -ne 0) { throw 'Scale geometry checks failed' }
     if ($Portable) {
         $destination = Join-Path $PSScriptRoot 'artifacts/win-x64'
         $stage = Join-Path $PSScriptRoot ('artifacts/stage-' + [guid]::NewGuid().ToString('N'))
-        foreach ($project in @('src/GameStretching', 'tests/StretchFixture')) {
+        foreach ($project in @('src/GameStretching', 'tests/StretchFixture', 'tests/ScaleProbe')) {
             Invoke-DotnetStep publish $project -c Release -r win-x64 --self-contained true -o $stage @sourceArgs
         }
         Copy-Item -LiteralPath 'README.md' -Destination $stage
@@ -49,7 +51,7 @@ try {
             Move-Item -LiteralPath $destination -Destination $backup
         }
         Move-Item -LiteralPath $stage -Destination $destination
-        $zip = Join-Path $PSScriptRoot 'artifacts/GameStretching-M1-win-x64.zip'
+        $zip = Join-Path $PSScriptRoot 'artifacts/GameStretching-0.2.0-win-x64.zip'
         Compress-Archive -LiteralPath $destination -DestinationPath $zip -Force -CompressionLevel Optimal
         Get-FileHash -LiteralPath $zip -Algorithm SHA256 | Format-List
     }

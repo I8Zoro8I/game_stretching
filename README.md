@@ -1,10 +1,12 @@
 # game_stretching
 
-中文 Windows 窗口验证工具 · M0 / M1 · 0.1.1
+中文 Windows 窗口验证工具 · 0.2.0
 
 **当前只有自有测试窗可以调整。** 三个游戏入口均为只读，不能通过手动选择解除限制。尚无游戏画面、交互或性能通过记录。操作系统报告的客户区大小不能证明游戏接受了新的渲染尺寸。
 
 本机自有测试窗已通过从 2560 × 1440 到 3840 × 2160 的六档预设尺寸、绘制回调和恢复检查。星穹铁道实机已验证游戏自带的 2560 × 1440 选项及五个较小的普通窗口档。其余五档大尺寸未测。详见[分项实测记录](docs/VALIDATION.md)。
+
+新增独立的 [外部缩放实验](docs/EXTERNAL_SCALING.md)。主屏为 2560 × 1440 时可运行 `ScaleProbe.exe --layered` 检查五档实时画面，双击 `ScaleProbe.exe` 进入单帧鼠标标定。五档分层源窗显示完整标记，但输出窗点击不会自动传给源窗。此实验只启动自有标定窗，游戏入口仍为只读。
 
 ## 快速使用
 
@@ -45,5 +47,5 @@
 桌面检查需要可交互的 Windows 会话，测试窗会短暂尝试超工作区尺寸。请勿在此期间移动测试窗。仅制作便携包可省略 `-WindowTests`。离线时用 `-PackageSource` 指向含匹配运行时包的本地目录。使用私有 SDK 时，将 `DOTNET_ROOT` 指向该 SDK 的根目录，并将它置于 PATH 首位。
 
 - 开发版位于 `src/GameStretching/bin/Release/net10.0-windows/`，依赖 .NET 10 桌面运行时。
-- 便携包为 `artifacts/GameStretching-M1-win-x64.zip`，解压目录为 `artifacts/win-x64/`。构建脚本输出 SHA-256。发布物不入 Git。
+- 便携包为 `artifacts/GameStretching-0.2.0-win-x64.zip`，解压目录为 `artifacts/win-x64/`。构建脚本输出 SHA-256。发布物不入 Git。
 - [本轮验证结果](docs/VALIDATION.md) · [环境核查](docs/ENVIRONMENT.md) · [实现与性能方案](docs/TECHNICAL.md) · [原始验收基线](docs/PROJECT_KICKOFF.md)

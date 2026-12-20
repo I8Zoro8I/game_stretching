@@ -73,13 +73,15 @@ public sealed class WindowsDesktop : IDesktop
     private Process? fixture;
 
     // Bind ownership only to a new child started from the adjacent test executable.
-    public Process LaunchFixture(string? nonce = null)
+    public Process LaunchFixture(string? nonce = null, bool scaleSource = false, bool layered = false)
     {
+        if (nonce != null && scaleSource) throw new ArgumentException("测试模式不能混用。");
         if (fixture is { HasExited: false }) return fixture;
         fixture?.Dispose();
         var file = Path.Combine(AppContext.BaseDirectory, "StretchFixture.exe");
         if (!File.Exists(file)) throw new FileNotFoundException("缺少自有测试窗。请解压完整便携包后重试。");
         var start = new ProcessStartInfo(file) { UseShellExecute = false };
+        if (scaleSource) start.ArgumentList.Add(layered ? "--scale-layered" : "--scale-source");
         if (nonce != null)
         {
             if (nonce.Length == 0 || !nonce.All(char.IsAsciiDigit)) throw new ArgumentException(nameof(nonce));
