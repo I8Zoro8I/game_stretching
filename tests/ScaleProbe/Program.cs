@@ -11,12 +11,26 @@ internal static class Program
     static int Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+        if (args is ["--starrail-check"]) return GameSourceCheck.Run("starrail");
+        if (args is ["--wuwa-check"]) return GameSourceCheck.Run("wuwa");
+        if (args is ["--wuwa-preview"]) return LivePreview.Run();
+        if (args is ["--magpie-check", var source] && source is "fixture" or "wuwa" or "starrail")
+            return MagpieCheck.Run(source);
         Console.WriteLine($"PASS coordinate checks {Calibration.CheckMapping()}");
         if (args is ["--check"]) return 0;
         bool manual = args is [] or ["--manual"];
-        bool layered = args is ["--layered"];
-        if (!manual && !layered && args is not ["--measure"]) return 2;
-        if (Screen.PrimaryScreen?.Bounds.Size != Calibration.Output)
+        bool t1 = args is ["--t1"] or ["--t1", "--layered"];
+        bool layered = args is ["--layered"] or ["--t1", "--layered"];
+        if (!manual && !layered && !t1 && args is not ["--measure"]) return 2;
+        Size output = t1 ? Calibration.T1Output : Calibration.Output;
+        if (t1)
+            foreach (var display in Screen.AllScreens)
+                Console.WriteLine($"Display {display.DeviceName}: {display.Bounds.Width} x {display.Bounds.Height} physical px");
+        var screen = t1
+            ? Screen.AllScreens.FirstOrDefault(s => s.Bounds.Width >= output.Width && s.Bounds.Height >= output.Height)
+            : Screen.PrimaryScreen;
+        bool fullyVisible = screen != null && (t1 || screen.Bounds.Size == output);
+        if (!t1 && !fullyVisible)
         {
             Console.Error.WriteLine("本轮检测要求当前主屏为 2560 × 1440。未改动任何显示设置。");
             return 2;
@@ -37,7 +51,9 @@ internal static class Program
             var folder = Path.GetFullPath(Path.Combine("artifacts", "scale-evidence", DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")));
             Directory.CreateDirectory(folder);
             Console.WriteLine($"Evidence {folder}");
-            using var view = new ScaleView(desktop, initial, manual, layered, folder);
+            using var view = new ScaleView(desktop, initial, manual, layered, folder, output,
+                (screen ?? Screen.PrimaryScreen)!.Bounds.Location, fullyVisible,
+                t1 ? Calibration.T1Sources : Pixels.Presets.Skip(1).ToArray());
             Application.Run(view);
             return view.Result;
         }
@@ -65,13 +81,16 @@ internal sealed class ScaleView : Form
     readonly Calibration calibration;
     readonly Trial trial;
     readonly bool manual, layered;
+    readonly bool fullyVisible, movable;
+    readonly Size output;
+    readonly Point origin;
     bool incomplete;
     int livePassed;
     readonly string folder;
     readonly List<object> report = [];
     readonly HashSet<int> visited = [];
     readonly CancellationTokenSource stop = new();
-    readonly Pixels[] cases = Pixels.Presets.Skip(1).ToArray();
+    readonly Pixels[] cases;
     Size source;
     int step, presses, misses;
     Bitmap? picture;
@@ -79,23 +98,32 @@ internal sealed class ScaleView : Form
     string feedback = "";
     public int Result { get; private set; } = 1;
 
-    public ScaleView(WindowsDesktop desktop, WindowInfo initial, bool manual, bool layered, string folder)
+    public ScaleView(WindowsDesktop desktop, WindowInfo initial, bool manual, bool layered, string folder,
+        Size output, Point origin, bool fullyVisible, Pixels[] cases)
     {
         this.desktop = desktop;
         this.initial = initial;
         this.manual = manual;
         this.layered = layered;
         this.folder = folder;
-        calibration = new(desktop, initial);
+        this.output = output;
+        this.origin = origin;
+        this.fullyVisible = fullyVisible;
+        movable = output == Calibration.T1Output;
+        this.cases = cases;
+        calibration = new(desktop, initial, output);
         trial = new(desktop, desktop.Owns);
-        Text = "Game Stretching · 2560 × 1440 外部缩放验证";
+        Text = $"Game Stretching · {output.Width} × {output.Height} 外部缩放验证";
         AutoScaleMode = AutoScaleMode.None;
-        FormBorderStyle = FormBorderStyle.None;
+        FormBorderStyle = movable ? FormBorderStyle.FixedSingle : FormBorderStyle.None;
+        MaximizeBox = false;
+        MinimizeBox = false;
         StartPosition = FormStartPosition.Manual;
-        Bounds = Screen.PrimaryScreen!.Bounds;
+        Location = origin;
+        ClientSize = output;
         KeyPreview = true;
         TopMost = true;
-        BackColor = Color.FromArgb(9, 23, 46);
+        BackColor = movable ? Color.Black : Color.FromArgb(9, 23, 46);
         DoubleBuffered = true;
     }
 
@@ -121,15 +149,29 @@ internal sealed class ScaleView : Form
         base.OnShown(e);
         try
         {
-            Bounds = Screen.PrimaryScreen!.Bounds;
+            ClientSize = output;
             Activate();
             await Task.Delay(400, stop.Token);
-            if (ClientSize != Calibration.Output) throw new InvalidOperationException($"输出尺寸不符 {ClientSize}");
+            VerifyOutput();
+            if (fullyVisible && !manual)
+            {
+                Console.WriteLine("如测试窗未在前台，请点击标定输出窗口继续；Esc 取消。");
+                var wait = Stopwatch.StartNew();
+                while (!ContainsFocus && wait.Elapsed < TimeSpan.FromSeconds(15))
+                    await Task.Delay(100, stop.Token);
+            }
+            if (!fullyVisible)
+                Console.WriteLine("无显示器能完整显示该物理尺寸；仅验证实际客户区与位图，不验证屏幕画面。");
             for (step = 0; step < cases.Length; step++)
                 await Measure(cases[step]);
-            if (!manual) Console.WriteLine($"DWM live geometry and pulse: {livePassed}/{cases.Length}. Single-frame geometry: {cases.Length}/{cases.Length}.");
+            if (!manual)
+            {
+                Console.WriteLine($"DWM live geometry and pulse: {(fullyVisible ? $"{livePassed}/{cases.Length}" : "not measured")}. " +
+                    $"Single-frame raster: {cases.Length}/{cases.Length}. Screen readback: {(fullyVisible ? "passed" : "not measured")}.");
+            }
             else Console.WriteLine(incomplete ? "手动标定不完整。" : "输出窗已覆盖全部靶区。请另查源窗口收到的点击数。");
-            Result = incomplete ? 4 : 0;
+            bool t1LiveFailed = output == Calibration.T1Output && fullyVisible && livePassed != cases.Length;
+            Result = incomplete || t1LiveFailed ? 4 : 0;
         }
         catch (OperationCanceledException) { Console.WriteLine("已取消，恢复标定窗。"); Result = 3; }
         catch (Exception ex) { Console.Error.WriteLine(ex.Message); }
@@ -161,13 +203,16 @@ internal sealed class ScaleView : Form
         if (!trial.Observe().Success || desktop.LastPaint(initial.Key).Size != dim)
             throw new InvalidOperationException("源窗口未按目标重绘。");
         var actual = calibration.CheckOwner();
+        VerifyOutput();
         Console.WriteLine($"Source {actual.Client} / Output {ClientSize.Width} x {ClientSize.Height} / DPI {DeviceDpi}");
         AuditResult? live = null, afterRepaint = null;
+        AuditResult? movedLive = null;
+        bool moved = false;
         int pulse = 0;
-        if (!manual)
+        if (!manual && fullyVisible)
         {
             var thumbnail = calibration.StartThumbnail(Handle);
-            if (thumbnail != 0)
+            if (thumbnail != null)
             {
                 try
                 {
@@ -183,20 +228,39 @@ internal sealed class ScaleView : Form
                     }
                     afterRepaint = Calibration.Inspect(this, source);
                     Console.WriteLine($"DWM after repaint, live pulse={pulse == 3} {afterRepaint}");
+                    if (movable)
+                    {
+                        var before = Location;
+                        var work = Screen.FromHandle(Handle).WorkingArea;
+                        int x = Math.Clamp(before.X, work.Left, Math.Max(work.Left, work.Right - Width));
+                        int y = Math.Clamp(before.Y, work.Top, Math.Max(work.Top, work.Bottom - Height));
+                        int left = x - work.Left, right = work.Right - Width - x;
+                        Location = new Point(x + (right >= left ? Math.Min(120, Math.Max(0, right)) : -Math.Min(120, left)), y);
+                        moved = Location != before;
+                        await Task.Delay(200, ct);
+                        VerifyOutput();
+                        movedLive = Calibration.Inspect(this, source);
+                        Console.WriteLine($"DWM after move {before} -> {Location}, moved={moved} {movedLive}");
+                    }
                 }
-                finally { Calibration.DwmUnregisterThumbnail(thumbnail); }
+                finally { thumbnail.Dispose(); }
             }
-            if (live?.Passed == true && afterRepaint?.Passed == true && pulse == 3) livePassed++;
+            if (live?.Passed == true && afterRepaint?.Passed == true && pulse == 3 &&
+                (!movable || (moved && movedLive?.Passed == true))) livePassed++;
         }
         picture = calibration.ReadSource(source);
-        var raster = PixelAudit.Analyze(picture, source);
+        var raster = Calibration.Analyze(picture, source);
         if (!raster.Passed) throw new InvalidOperationException($"拉伸位图校验失败 {raster}");
         Refresh();
         Calibration.DwmFlush();
         await Task.Delay(500, ct);
-        var visible = Calibration.Inspect(this, source);
-        Console.WriteLine($"Panel {visible}");
-        if (!visible.Passed) throw new InvalidOperationException($"实际输出未通过 {visible.Note}");
+        VerifyOutput();
+        var visible = fullyVisible ? Calibration.Inspect(this, source) : null;
+        if (visible != null)
+        {
+            Console.WriteLine($"Panel {visible}");
+            if (!visible.Passed) throw new InvalidOperationException($"实际输出未通过 {visible.Note}");
+        }
         // Persist only our own scaled pixels, never desktop readback.
         if (!manual) picture.Save(Path.Combine(folder, $"source-{dim.Width}x{dim.Height}.png"), ImageFormat.Png);
         string coverage = "unmeasured";
@@ -225,11 +289,15 @@ internal sealed class ScaleView : Form
         report.Add(new
         {
             Source = dim.ToString(),
-            Output = "2560 × 1440",
+            Output = new Pixels(output.Width, output.Height).ToString(),
+            OutputClient = new Pixels(ClientSize.Width, ClientSize.Height).ToString(),
+            FullyVisible = fullyVisible,
             Dpi = DeviceDpi,
             Layered = layered,
             Thumbnail = live,
             RepaintedThumbnail = afterRepaint,
+            Moved = moved,
+            MovedThumbnail = movedLive,
             LiveChangeSeen = pulse == 3,
             Raster = raster,
             Screen = visible,
@@ -251,6 +319,12 @@ internal sealed class ScaleView : Form
         if (!restored || !maintained) throw new InvalidOperationException("源窗口未保持预期尺寸或未恢复，终止。");
         if (coverage == "timeout") throw new OperationCanceledException();
         await Task.Delay(160, ct);
+    }
+
+    void VerifyOutput()
+    {
+        if (ClientSize != output || (!movable && PointToScreen(Point.Empty) != origin))
+            throw new InvalidOperationException($"输出尺寸或位置不符：{ClientSize}，{PointToScreen(Point.Empty)}");
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
@@ -285,7 +359,7 @@ internal sealed class ScaleView : Form
         int x = ClientSize.Width / 2;
         g.FillRectangle(bar, x - 480, 110, 960, 110);
         const TextFormatFlags align = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding;
-        TextRenderer.DrawText(g, $"第 {step + 1} / 5 组     {source.Width} × {source.Height}   →   2560 × 1440       命中 {visited.Count} / 9",
+        TextRenderer.DrawText(g, $"第 {step + 1} / {cases.Length} 组     {source.Width} × {source.Height}   →   {output.Width} × {output.Height}       命中 {visited.Count} / 9",
             label, new Rectangle(x - 480, 112, 960, 55), Color.White, align);
         TextRenderer.DrawText(g, feedback, small, new Rectangle(x - 480, 168, 960, 44), Color.FromArgb(118, 240, 210), align);
         TextRenderer.DrawText(g, "点亮后自动换档     ·     空格跳过本档     ·     Esc 结束", small,

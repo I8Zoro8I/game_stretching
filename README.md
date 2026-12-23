@@ -8,6 +8,8 @@
 
 新增独立的 [外部缩放实验](docs/EXTERNAL_SCALING.md)。主屏为 2560 × 1440 时可运行 `ScaleProbe.exe --layered` 检查五档实时画面，双击 `ScaleProbe.exe` 进入单帧鼠标标定。五档分层源窗显示完整标记，但输出窗点击不会自动传给源窗。此实验只启动自有标定窗，游戏入口仍为只读。
 
+[T-1 固定源尺寸实验](docs/T1.md)：在 `GameStretching.exe` 的「自有测试窗」页面可从图形界面验证两档 2880 × 1620 等比预览；游戏页面仍为只读。Windows x64 图形测试包可由 `build.ps1 -PreviewPackage` 生成。解压后双击 `GameStretching.exe`，无需 CMD。
+
 ## 快速使用
 
 1. 在 Windows x64 上完整解压便携包，运行 `win-x64/GameStretching.exe`。保留旁边的运行时文件和 `StretchFixture.exe`，按普通用户权限运行。

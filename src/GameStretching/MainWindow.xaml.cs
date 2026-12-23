@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     Profile? game;
     Process? child;
     WindowInfo? current;
+    PreviewWindow? preview;
     Identity? manual;
     bool dark, ready, closing;
     int sequence;
@@ -44,7 +45,9 @@ public partial class MainWindow : Window
 
     void ShowPage(string id)
     {
+        preview?.Close();
         game = Profile.Games.SingleOrDefault(x => x.Id == id);
+        PreviewPanel.Visibility = game == null ? Visibility.Visible : Visibility.Collapsed;
         manual = null;
         foreach (var nav in new[] { FixtureNav, WuwaNav, PromiliaNav, StarrailNav })
         {
@@ -119,6 +122,44 @@ public partial class MainWindow : Window
             Details.Text = $"工作区 {current.Work.Size}    /    {size}    /    {visible}";
         }
         UpdateForm();
+        UpdatePreview();
+    }
+
+    bool CanPreview => game == null && current is { Minimized: false } window &&
+        Thumbnail.Supports(window.Client) && desktop.Owns(window.Key);
+
+    void UpdatePreview()
+    {
+        PreviewToggle.IsEnabled = preview != null || CanPreview;
+        PreviewToggle.Content = preview == null ? "打开预览" : "关闭预览";
+        PreviewDetails.Text = CanPreview && current is { } source
+            ? $"{source.Client} → {Thumbnail.Output} px  ·  {(source.Client.Width == 2560 ? "112.5%" : "75%")}"
+            : $"2560 × 1440 / 3840 × 2160 → {Thumbnail.Output} px";
+    }
+
+    void PreviewClick(object sender, RoutedEventArgs e)
+    {
+        if (preview != null)
+        {
+            preview.Close();
+            return;
+        }
+        RefreshWindow();
+        if (!CanPreview || current is not { } source) return;
+        var window = new PreviewWindow(desktop, source, "自有测试窗");
+        preview = window;
+        window.Closed += (_, _) =>
+        {
+            preview = null;
+            if (closing) return;
+            Record(window.EndReason ?? "已关闭缩放预览。");
+            UpdatePreview();
+        };
+        if (window.Start())
+        {
+            Record("缩放预览已打开。输入仍由源窗口接收。");
+            UpdatePreview();
+        }
     }
 
     void UpdateForm()
@@ -180,7 +221,7 @@ public partial class MainWindow : Window
         if (game != null) return;
         try
         {
-            child = desktop.LaunchFixture();
+            child = desktop.LaunchFixture(layered: true);
             Launch.IsEnabled = false;
             Record("正在打开独立测试窗…");
             for (int i = 0; i < 30; i++)
@@ -265,6 +306,7 @@ public partial class MainWindow : Window
         }
         closing = true;
         timer.Stop();
+        preview?.Close();
         // The test window stays open so the restored layout can be inspected.
         base.OnClosing(e);
     }

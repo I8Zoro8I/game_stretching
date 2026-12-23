@@ -3,6 +3,7 @@
 param(
     [switch] $WindowTests,
     [switch] $Portable,
+    [switch] $PreviewPackage,
     [string] $PackageSource
 )
 $ErrorActionPreference = 'Stop'
@@ -24,6 +25,14 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Checks failed' }
     & './tests/ScaleProbe/bin/Release/net10.0-windows/ScaleProbe.exe' --check
     if ($LASTEXITCODE -ne 0) { throw 'Scale geometry checks failed' }
+    if ($PreviewPackage) {
+        $previewStage = Join-Path $PSScriptRoot ('artifacts/preview-' + [guid]::NewGuid().ToString('N'))
+        Invoke-DotnetStep publish src/GameStretching -c Release -r win-x64 --self-contained true -o $previewStage @sourceArgs
+        Invoke-DotnetStep publish tests/StretchFixture -c Release -r win-x64 --self-contained true -o $previewStage @sourceArgs
+        $previewZip = Join-Path $PSScriptRoot 'artifacts/GameStretching-Preview-win-x64.zip'
+        Compress-Archive -Path (Join-Path $previewStage '*') -DestinationPath $previewZip -Force -CompressionLevel Optimal
+        Write-Output $previewZip
+    }
     if ($Portable) {
         $destination = Join-Path $PSScriptRoot 'artifacts/win-x64'
         $stage = Join-Path $PSScriptRoot ('artifacts/stage-' + [guid]::NewGuid().ToString('N'))

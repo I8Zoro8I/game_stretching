@@ -9,10 +9,11 @@ internal static class Program
     private static int Main(string[] args)
     {
         string title = "Game Stretching · 自有测试窗";
-        bool scaleSource = args is ["--scale-source"] or ["--scale-layered"];
+        bool borderlessChart = args is ["--borderless-2k-chart"];
+        bool scaleSource = borderlessChart || args is ["--scale-source"] or ["--scale-layered"];
         if (scaleSource)
             title = "Game Stretching · 缩放标定源";
-        else if (args.Length != 0)
+        else if (args.Length != 0 && args is not ["--layered-display"] and not ["--borderless-2k"])
         {
             if (args is not ["--automation", var nonce] || nonce.Length == 0 || !nonce.All(char.IsAsciiDigit))
                 return 2;
@@ -21,9 +22,15 @@ internal static class Program
 
         ApplicationConfiguration.Initialize();
         using var form = new TestWindow(title, scaleSource);
+        if (borderlessChart || args is ["--borderless-2k"])
+        {
+            form.FormBorderStyle = FormBorderStyle.None;
+            form.StartPosition = FormStartPosition.CenterScreen;
+            form.ClientSize = new Size(2560, 1440);
+        }
         // Optional comparison: ask WinForms for a redirected layered source surface.
         // Only this child opts in. The probe never changes another window's style.
-        if (args is ["--scale-layered"]) form.Opacity = 254.0 / 255;
+        if (args is ["--scale-layered"] or ["--layered-display"]) form.Opacity = 254.0 / 255;
         using var request = args.Length != 2 ? null :
             new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\StretchFixture.Recreate." + args[1]);
         using var poll = new System.Windows.Forms.Timer { Interval = 80 };

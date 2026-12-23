@@ -157,6 +157,17 @@
                         </StackPanel>
                     </StackPanel>
                 </Border>
+                <Border x:Name="PreviewPanel" Style="{StaticResource Card}">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" x:Name="PreviewToggle" Content="打开预览"
+                                Click="PreviewClick" Style="{StaticResource Primary}" VerticalAlignment="Center"
+                                Margin="14,0,0,0"/>
+                        <StackPanel>
+                            <TextBlock Text="等比缩放 · 仅预览" FontSize="17" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="PreviewDetails" Style="{StaticResource Label}" Margin="0,6,0,0"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
                 <Border Background="{DynamicResource Tint}" Padding="18,14" CornerRadius="10">
                     <StackPanel>
                         <TextBlock x:Name="Status" Foreground="{DynamicResource Green}" TextWrapping="Wrap" FontWeight="SemiBold"/>

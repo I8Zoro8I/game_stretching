@@ -82,6 +82,7 @@ public sealed class WindowsDesktop : IDesktop
         if (!File.Exists(file)) throw new FileNotFoundException("缺少自有测试窗。请解压完整便携包后重试。");
         var start = new ProcessStartInfo(file) { UseShellExecute = false };
         if (scaleSource) start.ArgumentList.Add(layered ? "--scale-layered" : "--scale-source");
+        else if (layered) start.ArgumentList.Add("--layered-display");
         if (nonce != null)
         {
             if (nonce.Length == 0 || !nonce.All(char.IsAsciiDigit)) throw new ArgumentException(nameof(nonce));
