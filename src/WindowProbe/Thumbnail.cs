@@ -14,15 +14,22 @@ public sealed class Thumbnail : IDisposable
     public static Thumbnail? Start(nint destination, nint source, Pixels output)
     {
         if (DwmRegisterThumbnail(destination, source, out var handle) != 0) return null;
+        var instance = new Thumbnail(handle);
+        if (instance.Resize(output)) return instance;
+        instance.Dispose();
+        return null;
+    }
+
+    public bool Resize(Pixels output)
+    {
+        if (handle == 0 || !output.Valid) return false;
         var properties = new Properties
         {
             Flags = 1 | 4 | 8 | 16,
             Destination = new Rect(0, 0, output.Width, output.Height),
             Opacity = 255, Visible = 1, ClientOnly = 1
         };
-        if (DwmUpdateThumbnailProperties(handle, ref properties) == 0) return new(handle);
-        DwmUnregisterThumbnail(handle);
-        return null;
+        return DwmUpdateThumbnailProperties(handle, ref properties) == 0;
     }
 
     public void Dispose()

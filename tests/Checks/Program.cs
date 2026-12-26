@@ -21,12 +21,13 @@ internal static class Program
         try
         {
             Console.WriteLine($"PASS unit checks: {UnitChecks.Run()}");
+            SizeLibraryChecks.Run();
             if (args.Length == 0) return 0;
-            if (args is not ["--windows"]) return 2;
+            if (args is not ["--windows"] and not ["--ui"]) return 2;
             Check(AreDpiAwarenessContextsEqual(GetThreadDpiAwarenessContext(), -4),
                 "Tests require the PerMonitorV2 manifest. Start Checks.exe directly.");
             Console.WriteLine("PASS PerMonitorV2");
-            NativeChecks();
+            if (args[0] == "--windows") NativeChecks();
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             int result = 1;
             app.Startup += async (_, _) =>
@@ -138,7 +139,10 @@ internal static class Program
     static async Task UiChecks()
     {
         var desktop = new WindowsDesktop();
-        var view = new MainWindow("fixture", desktop);
+        var libraryFile = Path.Combine(Path.GetTempPath(), $"test-sizes-{Guid.NewGuid():N}.json");
+        var view = new MainWindow("fixture", desktop, new SizeLibrary(libraryFile));
+        PreviewWindow Output() => Application.Current.Windows.OfType<PreviewWindow>().Single();
+        void Choose(string name) => ((RadioButton)view.FindName(name)).IsChecked = true;
         Button ButtonNamed(string name) => (Button)view.FindName(name);
         void Click(string name)
         {
@@ -159,20 +163,121 @@ internal static class Program
             var input = (TextBox)view.FindName("WidthInput");
             var height = (TextBox)view.FindName("HeightInput");
             var presets = (UniformGrid)view.FindName("Presets");
-            for (var i = 0; i < Pixels.Presets.Length; i++)
+            Click("Apply");
+            await Task.Delay(450);
+            var output = Output();
+            var visualErrors = new List<string>();
+            void CheckPicture()
             {
-                var preset = Pixels.Presets[i];
-                ((Button)presets.Children[i]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                try { OutputChecks.CheckPicture(output); }
+                catch (InvalidOperationException ex)
+                {
+                    visualErrors.Add(ex.Message);
+                    Console.WriteLine(ex.Message);
+                }
+            }
+            output.Topmost = true; // Keep only the two marker samples clear of other windows.
+            Console.WriteLine($"Source {original.Client} DPI {original.Dpi} work {original.Work.Size}");
+            void Verify(Pixels requested)
+            {
+                Check(output.Actual == requested && OutputChecks.Client(output) == requested,
+                    $"requested {requested}, actual {output.Actual}, measured {OutputChecks.Client(output)}");
+                Check(desktop.Read(original.Key.Handle) == original, "preview changed source");
+                Check(((TextBlock)view.FindName("Frame")).Text == requested.ToString(), "stale output field");
+            }
+
+            Verify(new(1280, 720));
+            OutputChecks.TryResize(output, -80, -40);
+            Verify(new(1280, 720));
+            Choose("Borderless");
+            Verify(new(1280, 720));
+            Check(!output.Bordered && !output.Free, "fixed borderless");
+            OutputChecks.TryResize(output, 30, 40);
+            Verify(new(1280, 720));
+            Click("Unlimited");
+            await Task.Delay(180);
+            Check(output.Free && !output.Bordered, "unlock");
+            OutputChecks.CheckEdges(output);
+            OutputChecks.TryResize(output, -150, -310);
+            await Task.Delay(200);
+            Verify(new(1130, 410));
+            await OutputChecks.MoveToVisibleDisplay(output);
+            Verify(new(1130, 410));
+            CheckPicture();
+            Choose("Bordered");
+            await Task.Delay(180);
+            Verify(new(1130, 410));
+            OutputChecks.CheckEdges(output);
+            OutputChecks.TryResize(output, 70, 90);
+            await Task.Delay(180);
+            Verify(new(1200, 500));
+            CheckPicture();
+            Choose("Locked");
+            OutputChecks.TryResize(output, -30, -40);
+            Verify(new(1200, 500));
+            Check(!output.Free && output.Bordered, "locked");
+            Console.WriteLine("PASS live style switch, fixed resize rejection, unlock, 8 edges in both modes");
+            output.WindowState = WindowState.Minimized;
+            await Task.Delay(200);
+            output.WindowState = WindowState.Normal;
+            await Task.Delay(250);
+            Verify(new(1200, 500));
+            var placement = (ComboBox)view.FindName("Placement");
+            placement.SelectedIndex = (int)Position.Keep;
+            foreach (var preset in Pixels.Presets)
+            {
+                var fit = preset.FitWithin(new(1080, 640));
+                input.Text = fit.Width.ToString();
+                height.Text = fit.Height.ToString();
+                Click("Apply");
+                await Task.Delay(170);
+                Verify(fit);
+                Console.WriteLine($"Visual sample for {preset} at {fit}");
+                CheckPicture();
+            }
+            output.Topmost = false;
+            placement.SelectedIndex = (int)Position.Center;
+            input.Text = "1200";
+            height.Text = "500";
+            Click("Apply");
+            Verify(new(1200, 500));
+            Click("SaveSize");
+            input.Text = "854";
+            height.Text = "480";
+            Click("SaveSize");
+            var custom = (WrapPanel)view.FindName("CustomSizes");
+            Check(custom.Children.Count == 2 && new SizeLibrary(libraryFile).Items.Count == 2, "saved sizes");
+            SavePreview(view, "custom");
+            void Saved(int index, int button) => ((Button)((StackPanel)custom.Children[index]).Children[button])
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Saved(1, 0);
+            Verify(new(854,480));
+            Saved(0, 1);
+            Check(new SizeLibrary(libraryFile).Items.Single() == new Pixels(854,480), "delete saved size");
+            Saved(0, 1);
+            foreach (var button in presets.Children.Cast<Button>())
+            {
+                var preset = (Pixels)button.Tag;
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(200);
                 Check(Pixels.Parse(input.Text, height.Text, out var exact) && exact == preset, "preset changed");
+                Verify(preset);
                 Check(((TextBlock)view.FindName("Status")).Text.Contains(preset.ToString()), "stale preset status");
-                var fit = preset.FitWithin(original.WorkClient);
+                Console.WriteLine($"PASS one-click {preset}, source {original.Client}");
+                var fit = preset.FitWithin(PreviewWindow.Available(original, true, false));
                 if (fit == preset || !fit.Valid) continue;
-                if (i == Pixels.Presets.Length - 1) SavePreview(view, "oversize");
+                SavePreview(view, "oversize");
                 Click("Fit");
                 Check(Pixels.Parse(input.Text, height.Text, out var filled) && filled == fit, "fit size");
-                Check(desktop.Read(original.Key.Handle) == original, "fit must not apply automatically");
+                Verify(preset);
             }
-            Console.WriteLine("PASS WPF six preset selections and optional work-area sizing");
+            Choose("Borderless");
+            Choose("Free");
+            await Task.Delay(200);
+            Verify(Pixels.Presets.Last());
+            Click("StopOutput");
+            Check(!output.IsVisible, "ended output");
+            Console.WriteLine("PASS saved sizes, WPF preset applications and optional work-area sizing");
             input.Text = "-1";
             Check(!ButtonNamed("Apply").IsEnabled, "negative width");
             Click("ResetSize");
@@ -184,21 +289,71 @@ internal static class Program
                 input.Text = "640";
                 ((TextBox)view.FindName("HeightInput")).Text = "360";
             }
-            Click("Apply");
+            Click("Unlimited");
+            output = Output();
+            Verify(target);
+            Check(output.Free, "unlimited starts output");
+            Click("StopOutput");
+            Click("Native");
             await Task.Delay(1750);
-            Check(!ButtonNamed("Apply").IsEnabled && ButtonNamed("Restore").IsEnabled, "duplicate write");
+            Check(!ButtonNamed("Native").IsEnabled && ButtonNamed("Restore").IsEnabled, "duplicate write");
             var applied = desktop.Read(original.Key.Handle);
             Check(applied?.Client == target, "UI apply");
+            Click("Apply");
+            output = Output();
+            await Task.Delay(200);
+            Check(output.Actual == target && output.SourceKey == original.Key, "native + external");
             SavePreview(view, "applied");
             Click("Restore");
+            Check(!output.IsVisible, "restore closes preview");
             Check(desktop.Read(original.Key.Handle) == original, "UI restore");
             Click("Theme");
             SavePreview(view, "dark");
-            Click("Apply");
+            view.Width = view.MinWidth;
+            view.Height = view.MinHeight;
+            await Task.Delay(120);
+            SavePreview(view, "compact");
+            Click("Native");
             await Task.Delay(100);
             view.Close();
             Check(desktop.Read(original.Key.Handle) == original, "close restore");
             Console.WriteLine("PASS WPF launch, validation, apply, explicit restore and close restore");
+            var abandoned = new PreviewWindow(desktop, original);
+            abandoned.Present(new(640, 360), false, true, Position.Center);
+            Check(abandoned.IsVisible, "preview absent before source close");
+            CloseChild(child);
+            await Task.Delay(900);
+            Check(!abandoned.IsVisible && abandoned.EndReason != null, "stale preview");
+            Console.WriteLine("PASS source exit cleanup");
+            Check(visualErrors.Count == 0, string.Join(", ", visualErrors));
+        }
+        finally { CloseChild(child); File.Delete(libraryFile); }
+        await LiveOutputCheck();
+    }
+
+    static async Task LiveOutputCheck()
+    {
+        // A separate controller can preview the chart but has no rights to resize it.
+        var owner = new WindowsDesktop();
+        var observer = new WindowsDesktop();
+        using var child = owner.LaunchFixture(scaleSource: true, layered: true);
+        try
+        {
+            var source = WaitForWindow(owner, child);
+            Check(!observer.Owns(source.Key), "unexpected ownership");
+            var view = new PreviewWindow(observer, source) { Topmost = true };
+            try
+            {
+                view.Present(new(960, 540), false, true, Position.Center);
+                await Task.Delay(250);
+                await OutputChecks.MoveToVisibleDisplay(view);
+                await OutputChecks.LiveColors(view, source.Client);
+                view.SetModes(true, false);
+                await Task.Delay(220);
+                await OutputChecks.LiveColors(view, source.Client);
+                Check(observer.Read(source.Key.Handle) == source, "external source changed");
+            }
+            finally { if (view.IsVisible) view.Close(); }
         }
         finally { CloseChild(child); }
     }

@@ -60,9 +60,12 @@ try {
             Move-Item -LiteralPath $destination -Destination $backup
         }
         Move-Item -LiteralPath $stage -Destination $destination
-        $zip = Join-Path $PSScriptRoot 'artifacts/GameStretching-0.2.0-win-x64.zip'
+        $version = ([xml](Get-Content -Raw -LiteralPath 'Directory.Build.props')).Project.PropertyGroup.Version
+        $zip = Join-Path $PSScriptRoot "artifacts/GameStretching-$version-win-x64.zip"
         Compress-Archive -LiteralPath $destination -DestinationPath $zip -Force -CompressionLevel Optimal
-        Get-FileHash -LiteralPath $zip -Algorithm SHA256 | Format-List
+        $hash = Get-FileHash -LiteralPath $zip -Algorithm SHA256
+        "$($hash.Hash.ToLowerInvariant())  $(Split-Path -Leaf $zip)" | Set-Content -LiteralPath "$zip.sha256" -Encoding Ascii
+        $hash | Format-List
     }
 }
 finally { Pop-Location }
